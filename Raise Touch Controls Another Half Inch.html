@@ -1,0 +1,1934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>$PBTC: Secret of Soltoshi — 16-Bit SNES Action-RPG</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background:
+                radial-gradient(circle at 50% 20%, rgba(168, 85, 247, 0.2), transparent 55%),
+                radial-gradient(circle at 15% 85%, rgba(244, 114, 182, 0.12), transparent 45%),
+                radial-gradient(circle at 85% 85%, rgba(56, 189, 248, 0.12), transparent 45%),
+                #070312;
+            color: #f8fafc;
+            font-family: 'Press Start 2P', monospace;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            padding-top: 12px;
+        }
+
+        canvas {
+            image-rendering: -moz-crisp-edges;
+            image-rendering: -webkit-crisp-edges;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            display: block;
+            box-shadow:
+                0 0 0 4px #2e1065,
+                0 0 0 8px #581c87,
+                0 20px 60px rgba(0, 0, 0, 0.9),
+                0 0 40px rgba(168, 85, 247, 0.35);
+            border-radius: 6px;
+            background: #0d061c;
+            touch-action: none;
+        }
+
+        #touch-controls {
+            display: none;
+            position: fixed;
+            bottom: 108px;
+            left: 12px;
+            right: 12px;
+            z-index: 40;
+            justify-content: space-between;
+            align-items: flex-end;
+            pointer-events: none;
+        }
+
+        @media (pointer: coarse), (max-width: 820px) {
+            #touch-controls {
+                display: flex;
+                bottom: 108px;
+            }
+        }
+
+        @media (max-width: 820px) {
+            #touch-controls {
+                bottom: 116px;
+            }
+        }
+
+        @media (max-height: 540px) and (pointer: coarse) {
+            #touch-controls {
+                bottom: 106px;
+            }
+        }
+
+        .touch-cluster {
+            pointer-events: auto;
+            display: grid;
+            gap: 6px;
+        }
+
+        .dpad {
+            grid-template-columns: repeat(3, 44px);
+            grid-template-rows: repeat(3, 44px);
+        }
+
+        .act-btns {
+            grid-template-columns: repeat(2, 52px);
+            grid-template-rows: repeat(2, 52px);
+        }
+
+        .t-btn {
+            background: rgba(30, 14, 62, 0.78);
+            border: 2px solid rgba(192, 132, 252, 0.65);
+            border-radius: 10px;
+            color: #f3e8ff;
+            font-family: 'Press Start 2P', monospace;
+            font-size: 9px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 0 #1e1b4b;
+            touch-action: none;
+            cursor: pointer;
+        }
+
+        .t-btn:active, .t-btn.pressed {
+            background: rgba(168, 85, 247, 0.65);
+            transform: translateY(2px);
+            box-shadow: 0 1px 0 #1e1b4b;
+        }
+
+        .t-btn-gold { border-color: #fbbf24; color: #fef08a; }
+        .t-btn-pink { border-color: #f472b6; color: #fbcfe8; }
+        .t-btn-cyan { border-color: #22d3ee; color: #cffafe; }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas" width="480" height="270"></canvas>
+
+    <!-- Touch Controls for Mobile / Tablet -->
+    <div id="touch-controls">
+        <div class="touch-cluster dpad">
+            <div></div>
+            <button type="button" class="t-btn" data-key="ArrowUp">▲</button>
+            <div></div>
+            <button type="button" class="t-btn" data-key="ArrowLeft">◀</button>
+            <button type="button" class="t-btn t-btn-cyan" data-key="Tab">TAG</button>
+            <button type="button" class="t-btn" data-key="ArrowRight">▶</button>
+            <div></div>
+            <button type="button" class="t-btn" data-key="ArrowDown">▼</button>
+            <div></div>
+        </div>
+        <div class="touch-cluster act-btns">
+            <button type="button" class="t-btn t-btn-cyan" data-key="KeyX">MAG</button>
+            <button type="button" class="t-btn t-btn-gold" data-key="KeyE">ACT</button>
+            <div></div>
+            <button type="button" class="t-btn t-btn-pink" data-key="Space">ATK</button>
+        </div>
+    </div>
+
+<script>
+(() => {
+    "use strict";
+
+    // ========================================================================
+    // 1. PIXEL CANVAS & RESPONSIVE SCALING
+    // ========================================================================
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+
+    const W = 480;
+    const H = 270;
+    const PLAY_H = 218; // Top 218px = World Viewport, Bottom 52px = Secret of Mana HUD
+
+    function resizeCanvas() {
+        const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        const padW = 16;
+        const padH = coarse ? 260 : 24;
+        const winW = Math.max(240, window.innerWidth - padW);
+        const winH = Math.max(135, window.innerHeight - padH);
+        const ratio = Math.min(winW / W, winH / H);
+        const scale = ratio >= 1 ? Math.max(1, Math.floor(ratio)) : ratio;
+        canvas.style.width = `${Math.floor(W * scale)}px`;
+        canvas.style.height = `${Math.floor(H * scale)}px`;
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 80));
+    resizeCanvas();
+
+    // ========================================================================
+    // 2. 16-BIT SNES CHIPTUNE AUDIO SYNTHESIZER (Web Audio API)
+    // ========================================================================
+    class SnesAudio {
+        constructor() {
+            this.ctx = null;
+            this.bgmEnabled = true;
+            this.sfxEnabled = true;
+            this.bgmTimer = null;
+            this.step = 0;
+            this.bossMode = false;
+        }
+
+        init() {
+            if (!this.ctx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) {
+                    this.ctx = new AudioCtx();
+                    this.startBgm();
+                }
+            }
+            if (this.ctx && this.ctx.state === 'suspended') {
+                this.ctx.resume().catch(() => {});
+            }
+        }
+
+        playTone(freq, duration, type = 'triangle', vol = 0.08, delay = 0, slideTo = null) {
+            if (!this.ctx || !this.sfxEnabled || this.ctx.state !== 'running') return;
+            const now = this.ctx.currentTime + delay;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+            if (slideTo) {
+                osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + duration);
+            }
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(vol, now + 0.012);
+            gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + duration + 0.02);
+        }
+
+        sfxSlash() {
+            this.playTone(320, 0.12, 'sawtooth', 0.09, 0, 110);
+            this.playTone(640, 0.08, 'square', 0.05, 0.02, 220);
+        }
+
+        sfxMicShot() {
+            this.playTone(784, 0.14, 'sine', 0.08, 0, 1174);
+            this.playTone(987, 0.16, 'triangle', 0.07, 0.04, 1567);
+        }
+
+        sfxChargeReady() {
+            this.playTone(587.33, 0.08, 'triangle', 0.07, 0);
+            this.playTone(880, 0.14, 'triangle', 0.08, 0.06);
+        }
+
+        sfxSpinAttack() {
+            [440, 554, 659, 880, 1108].forEach((f, i) => {
+                this.playTone(f, 0.14, 'sawtooth', 0.07, i * 0.035);
+            });
+        }
+
+        sfxHeal() {
+            [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+                this.playTone(f, 0.22, 'sine', 0.08, i * 0.07);
+            });
+        }
+
+        sfxHit() {
+            this.playTone(150, 0.15, 'square', 0.1, 0, 55);
+        }
+
+        sfxPickup() {
+            this.playTone(987.77, 0.08, 'square', 0.06, 0);
+            this.playTone(1318.51, 0.18, 'square', 0.07, 0.07);
+        }
+
+        sfxChest() {
+            const notes = [523.25, 659.25, 783.99, 1046.5, 987.77, 1046.5];
+            notes.forEach((f, i) => {
+                this.playTone(f, i === 5 ? 0.45 : 0.11, 'triangle', 0.1, i * 0.11);
+            });
+        }
+
+        sfxSwitch() {
+            this.playTone(440, 0.07, 'triangle', 0.07, 0);
+            this.playTone(659.25, 0.11, 'triangle', 0.08, 0.05);
+        }
+
+        sfxTalk() {
+            this.playTone(520 + Math.random() * 140, 0.04, 'square', 0.035);
+        }
+
+        startBgm() {
+            if (this.bgmTimer) clearInterval(this.bgmTimer);
+            const manaArp = [
+                261.63, 329.63, 392.00, 493.88, 523.25, 493.88, 392.00, 329.63,
+                220.00, 261.63, 329.63, 392.00, 440.00, 392.00, 329.63, 261.63,
+                174.61, 220.00, 261.63, 349.23, 440.00, 349.23, 261.63, 220.00,
+                196.00, 246.94, 293.66, 392.00, 493.88, 392.00, 293.66, 246.94
+            ];
+            const bossArp = [
+                146.83, 220.00, 261.63, 293.66, 311.13, 293.66, 220.00, 174.61,
+                130.81, 196.00, 246.94, 261.63, 293.66, 261.63, 196.00, 155.56
+            ];
+
+            this.bgmTimer = setInterval(() => {
+                if (!this.ctx || !this.bgmEnabled || this.ctx.state !== 'running') return;
+                const seq = this.bossMode ? bossArp : manaArp;
+                const freq = seq[this.step % seq.length];
+                this.playTone(freq, this.bossMode ? 0.16 : 0.24, this.bossMode ? 'sawtooth' : 'triangle', 0.028);
+                if (this.step % 4 === 0) {
+                    this.playTone(freq * 0.5, 0.35, 'sine', 0.038);
+                }
+                this.step++;
+            }, 185);
+        }
+    }
+
+    const audio = new SnesAudio();
+
+    // ========================================================================
+    // 3. INPUT HANDLING (KEYBOARD + TOUCH + BLUR RECOVERY)
+    // ========================================================================
+    const keys = Object.create(null);
+    const justPressed = Object.create(null);
+
+    function setKeyDown(code) {
+        audio.init();
+        if (!keys[code]) justPressed[code] = true;
+        keys[code] = true;
+    }
+
+    function setKeyUp(code) {
+        keys[code] = false;
+    }
+
+    window.addEventListener('keydown', (e) => {
+        if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) {
+            e.preventDefault();
+        }
+        setKeyDown(e.code);
+    });
+
+    window.addEventListener('keyup', (e) => {
+        setKeyUp(e.code);
+    });
+
+    window.addEventListener('blur', () => {
+        for (const k in keys) keys[k] = false;
+        document.querySelectorAll('.t-btn.pressed').forEach((b) => b.classList.remove('pressed'));
+    });
+
+    document.querySelectorAll('.t-btn').forEach((btn) => {
+        const code = btn.dataset.key;
+        const press = (e) => {
+            if (e.cancelable) e.preventDefault();
+            try {
+                if (btn.setPointerCapture && e.pointerId !== undefined) {
+                    btn.setPointerCapture(e.pointerId);
+                }
+            } catch (_) {}
+            setKeyDown(code);
+            btn.classList.add('pressed');
+        };
+        const release = (e) => {
+            if (e.cancelable) e.preventDefault();
+            try {
+                if (btn.releasePointerCapture && e.pointerId !== undefined && btn.hasPointerCapture && btn.hasPointerCapture(e.pointerId)) {
+                    btn.releasePointerCapture(e.pointerId);
+                }
+            } catch (_) {}
+            setKeyUp(code);
+            btn.classList.remove('pressed');
+        };
+        btn.addEventListener('pointerdown', press);
+        btn.addEventListener('pointerup', release);
+        btn.addEventListener('pointercancel', release);
+        btn.addEventListener('lostpointercapture', release);
+    });
+
+    // ========================================================================
+    // 4. HEROINE CHARACTERS & DIALOGUE STATE
+    // ========================================================================
+    const HEROES = [
+        {
+            id: 'aria',
+            name: 'ARIA',
+            title: 'Lavender Elf Idol Witch',
+            weapon: 'Purple Crystal Mic',
+            magicName: '19M Cap Healing Aria',
+            colorPrimary: '#c084fc',
+            colorSecondary: '#f472b6',
+            hairColor: '#c4b5fd',
+            outfitColor: '#7e22ce',
+            hatType: 'antler_bunny',
+            x: 190,
+            y: 145,
+            dir: 'down',
+            walkFrame: 0,
+            attackTimer: 0,
+            charge: 100,
+            invuln: 0
+        },
+        {
+            id: 'kura',
+            name: 'KURA',
+            title: 'Dark-Haired Rocker Witch',
+            weapon: 'Black Guitar Axe',
+            magicName: 'Shockwave Riff AoE',
+            colorPrimary: '#38bdf8',
+            colorSecondary: '#a855f7',
+            hairColor: '#1e1b4b',
+            outfitColor: '#312e81',
+            hatType: 'witch_gold',
+            x: 165,
+            y: 155,
+            dir: 'down',
+            walkFrame: 0,
+            attackTimer: 0,
+            charge: 100,
+            invuln: 0
+        }
+    ];
+
+    const party = {
+        activeIdx: 0,
+        hp: 100,
+        maxHp: 100,
+        mp: 60,
+        maxMp: 60,
+        pbtc: 19,
+        shards: [false, false, false],
+        trail: [],
+        aiAttackCooldown: 0,
+        bossDefeated: false,
+        victoryAchieved: false,
+        started: false,
+        portalCooldown: 0,
+        latchedExitKey: null
+    };
+
+    const dialogue = {
+        active: false,
+        speaker: '',
+        portrait: 'tree',
+        lines: [],
+        lineIdx: 0,
+        charIdx: 0,
+        timer: 0,
+        onComplete: null
+    };
+
+    function openDialogue(speaker, portrait, lines, onComplete = null) {
+        dialogue.active = true;
+        dialogue.speaker = speaker;
+        dialogue.portrait = portrait;
+        dialogue.lines = lines;
+        dialogue.lineIdx = 0;
+        dialogue.charIdx = 0;
+        dialogue.timer = 0;
+        dialogue.onComplete = onComplete;
+    }
+
+    // ========================================================================
+    // 5. WORLD ZONES (4 INTERCONNECTED SCREENS)
+    // ========================================================================
+    const ZONES = [
+        {
+            id: 0,
+            name: 'WHISPERING MANA WOODS',
+            subtitle: 'Ancient Great Mana Tree & $PBTC Crystals',
+            bgBase: '#162624',
+            bgAccent: '#1f3632',
+            exits: { right: { zone: 1, x: 26, y: 112 } },
+            props: [
+                { type: 'mana_tree', x: 240, y: 58, w: 72, h: 64, solid: true, interact: 'tree' },
+                { type: 'wisteria_tree', x: 42, y: 38, w: 34, h: 36, solid: true },
+                { type: 'wisteria_tree', x: 410, y: 36, w: 34, h: 36, solid: true },
+                { type: 'wisteria_tree', x: 46, y: 168, w: 34, h: 36, solid: true },
+                { type: 'crystal_cluster', x: 115, y: 74, w: 20, h: 20, solid: true },
+                { type: 'crystal_cluster', x: 355, y: 76, w: 20, h: 20, solid: true },
+                { type: 'crystal_cluster', x: 105, y: 162, w: 18, h: 18, solid: true },
+                { type: 'signpost', x: 295, y: 105, w: 16, h: 16, solid: true, interact: 'sign0' }
+            ],
+            chests: [
+                { id: 'c0', x: 390, y: 170, opened: false, reward: 'shard0', label: '1st $PBTC Harmonic Shard!' }
+            ],
+            enemies: [
+                { type: 'red_slime', x: 330, y: 140, hp: 24, maxHp: 24, vx: 0, vy: 0, timer: 0, hurt: 0 },
+                { type: 'red_slime', x: 130, y: 120, hp: 24, maxHp: 24, vx: 0, vy: 0, timer: 1.2, hurt: 0 }
+            ]
+        },
+        {
+            id: 1,
+            name: 'CANDY MAGIC MEADOWS',
+            subtitle: 'Pastel Lollipops & Bearish Red-Candle Imps',
+            bgBase: '#2d1b36',
+            bgAccent: '#3b2247',
+            exits: {
+                left: { zone: 0, x: 452, y: 112 },
+                down: { zone: 2, x: 240, y: 30 }
+            },
+            props: [
+                { type: 'lollipop', x: 75, y: 46, w: 24, h: 34, solid: true, color: '#f472b6' },
+                { type: 'lollipop', x: 175, y: 40, w: 24, h: 34, solid: true, color: '#c084fc' },
+                { type: 'lollipop', x: 365, y: 48, w: 24, h: 34, solid: true, color: '#38bdf8' },
+                { type: 'candy_cane', x: 125, y: 145, w: 16, h: 28, solid: true },
+                { type: 'candy_cane', x: 335, y: 140, w: 16, h: 28, solid: true },
+                { type: 'crystal_cluster', x: 265, y: 65, w: 22, h: 22, solid: true },
+                { type: 'crystal_cluster', x: 78, y: 172, w: 20, h: 20, solid: true }
+            ],
+            chests: [
+                { id: 'c1', x: 418, y: 108, opened: false, reward: 'shard1', label: '2nd $PBTC Harmonic Shard!' }
+            ],
+            enemies: [
+                { type: 'bear_imp', x: 220, y: 105, hp: 36, maxHp: 36, vx: 0, vy: 0, timer: 0.4, hurt: 0 },
+                { type: 'bear_imp', x: 310, y: 165, hp: 36, maxHp: 36, vx: 0, vy: 0, timer: 1.5, hurt: 0 },
+                { type: 'red_slime', x: 155, y: 95, hp: 24, maxHp: 24, vx: 0, vy: 0, timer: 0.8, hurt: 0 }
+            ]
+        },
+        {
+            id: 2,
+            name: 'WATERFALL RUINS OF SOLTOSHI',
+            subtitle: 'Ancient Stone Arches & Purple Bitcoin Runes',
+            bgBase: '#152238',
+            bgAccent: '#1d2f4d',
+            exits: {
+                up: { zone: 1, x: 240, y: 186 },
+                right: { zone: 3, x: 26, y: 112 }
+            },
+            switchSolved: false,
+            props: [
+                { type: 'waterfall', x: 115, y: 14, w: 46, h: 66, solid: true },
+                { type: 'waterfall', x: 325, y: 14, w: 46, h: 66, solid: true },
+                { type: 'stone_arch', x: 178, y: 36, w: 32, h: 30, solid: true },
+                { type: 'stone_arch', x: 282, y: 36, w: 32, h: 30, solid: true },
+                { type: 'pbtc_rune', x: 220, y: 112, w: 40, h: 40, solid: false },
+                { type: 'rune_switch', x: 145, y: 140, w: 20, h: 20, solid: false, interact: 'switch' },
+                { type: 'crystal_cluster', x: 64, y: 165, w: 20, h: 20, solid: true },
+                { type: 'crystal_cluster', x: 385, y: 165, w: 20, h: 20, solid: true }
+            ],
+            chests: [
+                { id: 'c2', x: 355, y: 112, opened: false, reward: 'shard2', label: '3rd $PBTC Harmonic Shard + Heart Container!' }
+            ],
+            enemies: [
+                { type: 'bear_imp', x: 290, y: 95, hp: 38, maxHp: 38, vx: 0, vy: 0, timer: 0.2, hurt: 0 },
+                { type: 'bear_imp', x: 185, y: 165, hp: 38, maxHp: 38, vx: 0, vy: 0, timer: 1.1, hurt: 0 }
+            ]
+        },
+        {
+            id: 3,
+            name: 'CITADEL OF THE 19M CAP',
+            subtitle: 'Concert Ramparts — Face the Crimson Chart Dragon!',
+            bgBase: '#1b112c',
+            bgAccent: '#271840',
+            exits: {
+                left: { zone: 2, x: 452, y: 112 }
+            },
+            props: [
+                { type: 'concert_banner', x: 240, y: 26, w: 88, h: 32, solid: true },
+                { type: 'speaker_tower', x: 70, y: 36, w: 24, h: 34, solid: true },
+                { type: 'speaker_tower', x: 410, y: 36, w: 24, h: 34, solid: true },
+                { type: 'crystal_cluster', x: 68, y: 175, w: 20, h: 20, solid: true },
+                { type: 'crystal_cluster', x: 412, y: 175, w: 20, h: 20, solid: true }
+            ],
+            chests: [],
+            enemies: [
+                {
+                    type: 'crimson_dragon',
+                    name: 'CRIMSON CHART BEAR DRAGON',
+                    x: 345,
+                    y: 112,
+                    hp: 180,
+                    maxHp: 180,
+                    vx: 0,
+                    vy: 0,
+                    timer: 0,
+                    attackTimer: 1.5,
+                    hurt: 0
+                }
+            ]
+        }
+    ];
+
+    let currentZoneIdx = 0;
+
+    let projectiles = [];
+    let pickups = [];
+    let floaters = [];
+    let particles = [];
+    let slashArcs = [];
+
+    // ========================================================================
+    // 6. PIXEL-ART SPRITE & ENVIRONMENT RENDERERS
+    // ========================================================================
+    function pxRect(x, y, w, h, color) {
+        ctx.fillStyle = color;
+        ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    }
+
+    function drawExitArrow(x, y, dir, time = 0) {
+        const pulse = Math.sin(time * 0.008) * 2;
+        ctx.fillStyle = '#fbbf24';
+        if (dir === 'right') {
+            pxRect(x - 4 + pulse, y - 3, 4, 6, '#fbbf24');
+            pxRect(x + pulse, y - 1, 2, 2, '#fef08a');
+        } else if (dir === 'left') {
+            pxRect(x - pulse, y - 3, 4, 6, '#fbbf24');
+            pxRect(x - 2 - pulse, y - 1, 2, 2, '#fef08a');
+        } else if (dir === 'down') {
+            pxRect(x - 3, y - 4 + pulse, 6, 4, '#fbbf24');
+        } else if (dir === 'up') {
+            pxRect(x - 3, y - pulse, 6, 4, '#fbbf24');
+        }
+    }
+
+    function drawGroundTiles(zone, time = 0) {
+        pxRect(0, 0, W, PLAY_H, zone.bgBase);
+
+        const tile = 16;
+        for (let ty = 0; ty < PLAY_H; ty += tile) {
+            for (let tx = 0; tx < W; tx += tile) {
+                const hash = ((tx * 7 + ty * 13 + zone.id * 29) % 17);
+                if (hash < 4) {
+                    pxRect(tx, ty, tile, tile, zone.bgAccent);
+                }
+                if (zone.id === 0 && hash === 5) {
+                    pxRect(tx + 4, ty + 6, 2, 2, '#c084fc');
+                    pxRect(tx + 10, ty + 11, 2, 2, '#e879f9');
+                } else if (zone.id === 1 && hash === 6) {
+                    pxRect(tx + 5, ty + 4, 3, 1, '#f472b6');
+                    pxRect(tx + 9, ty + 11, 1, 3, '#38bdf8');
+                } else if (zone.id === 2 && hash < 7) {
+                    pxRect(tx, ty, tile, 1, 'rgba(148, 163, 184, 0.14)');
+                    pxRect(tx, ty, 1, tile, 'rgba(148, 163, 184, 0.14)');
+                } else if (zone.id === 3) {
+                    pxRect(tx, ty, tile, 1, 'rgba(192, 132, 252, 0.16)');
+                    pxRect(tx, ty, 1, tile, 'rgba(192, 132, 252, 0.16)');
+                }
+            }
+        }
+
+        const wallCol = zone.id === 0 ? '#0d1917' : zone.id === 1 ? '#1e1026' : zone.id === 2 ? '#0c1524' : '#120921';
+        const trimCol = zone.id === 0 ? '#4c1d95' : zone.id === 1 ? '#db2777' : zone.id === 2 ? '#0284c7' : '#eab308';
+
+        if (!zone.exits.up) {
+            pxRect(0, 0, W, 14, wallCol);
+            pxRect(0, 14, W, 2, trimCol);
+        } else {
+            pxRect(0, 0, 208, 14, wallCol);
+            pxRect(272, 0, W - 272, 14, wallCol);
+            drawExitArrow(240, 8, 'up', time);
+        }
+
+        if (!zone.exits.down) {
+            pxRect(0, PLAY_H - 12, W, 12, wallCol);
+            pxRect(0, PLAY_H - 14, W, 2, trimCol);
+        } else {
+            pxRect(0, PLAY_H - 12, 208, 12, wallCol);
+            pxRect(272, PLAY_H - 12, W - 272, 12, wallCol);
+            drawExitArrow(240, PLAY_H - 8, 'down', time);
+        }
+
+        if (!zone.exits.left) {
+            pxRect(0, 0, 12, PLAY_H, wallCol);
+            pxRect(12, 0, 2, PLAY_H, trimCol);
+        } else {
+            pxRect(0, 0, 12, 86, wallCol);
+            pxRect(0, 138, 12, PLAY_H - 138, wallCol);
+            drawExitArrow(8, 112, 'left', time);
+        }
+
+        if (!zone.exits.right) {
+            pxRect(W - 12, 0, 12, PLAY_H, wallCol);
+            pxRect(W - 14, 0, 2, PLAY_H, trimCol);
+        } else {
+            pxRect(W - 12, 0, 12, 86, wallCol);
+            pxRect(W - 12, 138, 12, PLAY_H - 138, wallCol);
+            drawExitArrow(W - 8, 112, 'right', time);
+        }
+    }
+
+    function drawProp(p, time) {
+        const bob = Math.sin(time * 0.004 + p.x) * 1.5;
+
+        if (p.type === 'mana_tree') {
+            const cx = p.x;
+            const cy = p.y;
+            pxRect(cx - 22, cy - 8, 44, 38, '#4a3222');
+            pxRect(cx - 28, cy + 20, 56, 12, '#3b2618');
+            pxRect(cx - 16, cy - 6, 32, 34, '#63432e');
+            pxRect(cx - 9, cy + 2, 5, 3, '#a855f7');
+            pxRect(cx + 4, cy + 2, 5, 3, '#a855f7');
+            pxRect(cx - 8, cy + 1, 4, 1, '#e9d5ff');
+            pxRect(cx + 5, cy + 1, 4, 1, '#e9d5ff');
+            pxRect(cx - 2, cy + 5, 4, 6, '#7c5840');
+            pxRect(cx - 11, cy + 13, 22, 12, '#4d7c0f');
+            pxRect(cx - 7, cy + 25, 14, 6, '#65a30d');
+            pxRect(cx - 44, cy - 36, 88, 30, '#14532d');
+            pxRect(cx - 36, cy - 42, 72, 26, '#166534');
+            [-34, -20, 20, 34].forEach((ox, idx) => {
+                const sway = Math.sin(time * 0.003 + idx) * 1.5;
+                pxRect(cx + ox + sway, cy - 14, 4, 14, '#a855f7');
+                pxRect(cx + ox + 1 + sway, cy - 12, 2, 10, '#e879f9');
+            });
+            pxRect(cx - 8, cy - 28 + bob, 16, 16, '#581c87');
+            pxRect(cx - 6, cy - 26 + bob, 12, 12, '#9333ea');
+            ctx.fillStyle = '#fef08a';
+            ctx.font = '8px "Press Start 2P"';
+            ctx.fillText('₿', cx - 4, cy - 16 + bob);
+        } else if (p.type === 'wisteria_tree') {
+            pxRect(p.x - 5, p.y, 10, 18, '#4a3222');
+            pxRect(p.x - 16, p.y - 18, 32, 20, '#15803d');
+            pxRect(p.x - 12, p.y - 4, 4, 9, '#c084fc');
+            pxRect(p.x + 8, p.y - 4, 4, 9, '#e879f9');
+        } else if (p.type === 'crystal_cluster') {
+            const glow = Math.sin(time * 0.006 + p.x) * 0.25 + 0.75;
+            ctx.globalAlpha = glow;
+            pxRect(p.x - 8, p.y - 6, 6, 14, '#7e22ce');
+            pxRect(p.x - 2, p.y - 11, 7, 19, '#a855f7');
+            pxRect(p.x + 5, p.y - 5, 5, 13, '#c084fc');
+            pxRect(p.x, p.y - 9, 2, 12, '#f3e8ff');
+            ctx.globalAlpha = 1;
+        } else if (p.type === 'lollipop') {
+            pxRect(p.x - 2, p.y - 2, 4, 20, '#f8fafc');
+            pxRect(p.x - 11, p.y - 22, 22, 22, p.color);
+            pxRect(p.x - 8, p.y - 19, 16, 16, '#fdf2f8');
+            pxRect(p.x - 5, p.y - 16, 10, 10, p.color);
+            pxRect(p.x - 2, p.y - 13, 4, 4, '#fef08a');
+        } else if (p.type === 'candy_cane') {
+            pxRect(p.x - 3, p.y - 14, 6, 26, '#f8fafc');
+            pxRect(p.x - 3, p.y - 18, 12, 5, '#f8fafc');
+            pxRect(p.x + 5, p.y - 14, 4, 6, '#f43f5e');
+            for (let sy = -12; sy < 10; sy += 6) {
+                pxRect(p.x - 3, p.y + sy, 6, 3, '#f43f5e');
+            }
+        } else if (p.type === 'waterfall') {
+            pxRect(p.x - 22, p.y - 4, 44, 66, '#0284c7');
+            const offset = Math.floor(time * 0.06) % 12;
+            for (let wy = 0; wy < 60; wy += 12) {
+                pxRect(p.x - 18, p.y + ((wy + offset) % 60), 8, 5, '#7dd3fc');
+                pxRect(p.x + 6, p.y + ((wy + offset + 6) % 60), 10, 5, '#e0f2fe');
+            }
+            pxRect(p.x - 25, p.y + 58, 50, 8, '#bae6fd');
+        } else if (p.type === 'stone_arch') {
+            pxRect(p.x - 14, p.y - 14, 7, 30, '#64748b');
+            pxRect(p.x + 7, p.y - 14, 7, 30, '#64748b');
+            pxRect(p.x - 17, p.y - 19, 34, 7, '#94a3b8');
+            pxRect(p.x - 5, p.y - 17, 10, 3, '#a855f7');
+        } else if (p.type === 'pbtc_rune') {
+            const active = ZONES[2].switchSolved;
+            ctx.strokeStyle = active ? '#14f195' : '#a855f7';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(p.x - 16, p.y - 16, 32, 32);
+            ctx.fillStyle = active ? '#14f195' : '#c084fc';
+            ctx.font = '10px "Press Start 2P"';
+            ctx.fillText('₿', p.x - 5, p.y + 5);
+        } else if (p.type === 'rune_switch') {
+            const solved = ZONES[2].switchSolved;
+            pxRect(p.x - 8, p.y - 8, 16, 16, '#334155');
+            pxRect(p.x - 5, p.y - 5, 10, 10, solved ? '#14f195' : '#f43f5e');
+        } else if (p.type === 'concert_banner') {
+            pxRect(p.x - 42, p.y - 14, 84, 28, '#3b0764');
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(p.x - 42, p.y - 14, 84, 28);
+            ctx.fillStyle = '#fef08a';
+            ctx.font = '7px "Press Start 2P"';
+            ctx.fillText('19M CAP $PBTC', p.x - 38, p.y + 3);
+        } else if (p.type === 'speaker_tower') {
+            pxRect(p.x - 10, p.y - 16, 20, 32, '#1e1b4b');
+            pxRect(p.x - 6, p.y - 12, 12, 10, '#4c1d95');
+            pxRect(p.x - 6, p.y + 2, 12, 10, '#4c1d95');
+            const beat = Math.sin(time * 0.015) > 0 ? 1 : 0;
+            pxRect(p.x - 3 - beat, p.y - 9 - beat, 6 + beat * 2, 4 + beat * 2, '#ec4899');
+        } else if (p.type === 'signpost') {
+            pxRect(p.x - 2, p.y, 4, 8, '#78350f');
+            pxRect(p.x - 7, p.y - 8, 14, 9, '#b45309');
+            pxRect(p.x - 5, p.y - 6, 10, 5, '#fef3c7');
+        }
+    }
+
+    function drawChest(c) {
+        pxRect(c.x - 9, c.y - 7, 18, 14, c.opened ? '#475569' : '#7e22ce');
+        pxRect(c.x - 9, c.y - 7, 18, 2, '#fbbf24');
+        pxRect(c.x - 9, c.y + 5, 18, 2, '#fbbf24');
+        if (!c.opened) {
+            pxRect(c.x - 2, c.y - 2, 4, 4, '#fef08a');
+        } else {
+            pxRect(c.x - 7, c.y - 4, 14, 4, '#0f172a');
+        }
+    }
+
+    function drawHeroSprite(hero, isActive, time) {
+        const x = Math.round(hero.x);
+        const y = Math.round(hero.y);
+        const stepBob = Math.abs(Math.sin(hero.walkFrame)) * 2;
+        const flash = hero.invuln > 0 && Math.floor(time / 60) % 2 === 0;
+        if (flash) return;
+
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        ctx.fillRect(x - 7, y + 6, 14, 4);
+
+        if (isActive) {
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x - 8, y + 5, 16, 6);
+        }
+
+        const by = y - stepBob;
+        const legSwing = Math.sin(hero.walkFrame) * 2;
+        pxRect(x - 5, by + 2 + legSwing, 4, 6, '#1e1b4b');
+        pxRect(x + 1, by + 2 - legSwing, 4, 6, '#1e1b4b');
+        pxRect(x - 5, by + 6 + legSwing, 4, 2, hero.id === 'aria' ? '#9333ea' : '#0f172a');
+        pxRect(x + 1, by + 6 - legSwing, 4, 2, hero.id === 'aria' ? '#9333ea' : '#0f172a');
+
+        pxRect(x - 6, by - 4, 12, 7, hero.outfitColor);
+        pxRect(x - 7, by + 1, 14, 2, hero.id === 'aria' ? '#f472b6' : '#c084fc');
+        pxRect(x - 3, by - 4, 6, 2, '#fbbf24');
+
+        pxRect(x - 7, by - 14, 14, 10, hero.hairColor);
+        pxRect(x - 5, by - 13, 10, 8, '#ffe4e6');
+
+        if (hero.dir !== 'up') {
+            const eyeCol = hero.id === 'aria' ? '#9333ea' : '#2563eb';
+            pxRect(x - 4, by - 10, 2, 3, eyeCol);
+            pxRect(x + 2, by - 10, 2, 3, eyeCol);
+            pxRect(x - 4, by - 10, 1, 1, '#ffffff');
+            pxRect(x + 2, by - 10, 1, 1, '#ffffff');
+            pxRect(x - 5, by - 7, 2, 1, '#fda4af');
+            pxRect(x + 3, by - 7, 2, 1, '#fda4af');
+        }
+
+        pxRect(x - 6, by - 14, 12, 3, hero.hairColor);
+        if (hero.id === 'aria') {
+            pxRect(x - 8, by - 10, 2, 2, '#ffe4e6');
+            pxRect(x + 6, by - 10, 2, 2, '#ffe4e6');
+        }
+
+        pxRect(x - 9, by - 15, 18, 2, '#4c1d95');
+        pxRect(x - 6, by - 19, 12, 4, '#581c87');
+        pxRect(x - 3, by - 22, 6, 3, '#6b21a8');
+        pxRect(x - 6, by - 16, 12, 1, hero.id === 'aria' ? '#f472b6' : '#fbbf24');
+        if (hero.id === 'aria') {
+            pxRect(x - 7, by - 23, 2, 5, '#d97706');
+            pxRect(x + 5, by - 23, 2, 5, '#d97706');
+        }
+
+        const swingOffset = hero.attackTimer > 0 ? 5 : 0;
+        if (hero.id === 'aria') {
+            const wx = hero.dir === 'left' ? x - 9 - swingOffset : x + 7 + swingOffset;
+            pxRect(wx, by - 8, 2, 9, '#cbd5e1');
+            pxRect(wx - 1, by - 11, 4, 4, '#c084fc');
+            pxRect(wx, by - 10, 2, 2, '#fef08a');
+        } else {
+            const gx = hero.dir === 'left' ? x - 11 - swingOffset : x + 6 + swingOffset;
+            pxRect(gx, by - 6, 6, 7, '#0f172a');
+            pxRect(gx + 1, by - 5, 4, 5, '#334155');
+            pxRect(gx + 2, by - 12, 2, 7, '#d97706');
+            pxRect(gx + 1, by - 13, 4, 2, '#fbbf24');
+        }
+
+        if (isActive && hero.charge >= 100) {
+            const sp = Math.sin(time * 0.012) * 3;
+            pxRect(x - 9 + sp, by - 18, 2, 2, '#fef08a');
+            pxRect(x + 8 - sp, by - 16, 2, 2, '#14f195');
+        }
+    }
+
+    function drawEnemy(e, time) {
+        const x = Math.round(e.x);
+        const y = Math.round(e.y);
+        const flash = e.hurt > 0;
+
+        if (e.type === 'red_slime') {
+            const squish = Math.sin(time * 0.008 + e.timer) * 2;
+            pxRect(x - 7, y + 5, 14, 3, 'rgba(0,0,0,0.4)');
+            pxRect(x - 7 - squish * 0.5, y - 5 + squish, 14 + squish, 11 - squish, flash ? '#ffffff' : '#ef4444');
+            pxRect(x - 5, y - 7 + squish, 10, 3, flash ? '#ffffff' : '#f87171');
+            pxRect(x - 1, y - 10 + squish, 2, 4, '#fca5a5');
+            pxRect(x - 4, y - 2 + squish, 2, 2, '#0f172a');
+            pxRect(x + 2, y - 2 + squish, 2, 2, '#0f172a');
+        } else if (e.type === 'bear_imp') {
+            const hop = Math.abs(Math.sin(time * 0.007 + e.timer)) * 3;
+            pxRect(x - 7, y + 6, 14, 3, 'rgba(0,0,0,0.4)');
+            pxRect(x - 8, y - 13 - hop, 4, 4, flash ? '#fff' : '#7f1d1d');
+            pxRect(x + 4, y - 13 - hop, 4, 4, flash ? '#fff' : '#7f1d1d');
+            pxRect(x - 7, y - 10 - hop, 14, 15, flash ? '#fff' : '#991b1b');
+            pxRect(x - 4, y - 4 - hop, 8, 7, flash ? '#fff' : '#fca5a5');
+            pxRect(x - 4, y - 8 - hop, 2, 2, '#fef08a');
+            pxRect(x + 2, y - 8 - hop, 2, 2, '#fef08a');
+        } else if (e.type === 'crimson_dragon') {
+            const hover = Math.sin(time * 0.004) * 4;
+            pxRect(x - 24, y + 18, 48, 8, 'rgba(0,0,0,0.5)');
+
+            const flap = Math.sin(time * 0.01) * 6;
+            pxRect(x - 42, y - 18 + hover - flap, 20, 22, flash ? '#fff' : '#be123c');
+            pxRect(x + 22, y - 18 + hover - flap, 20, 22, flash ? '#fff' : '#be123c');
+
+            pxRect(x - 20, y - 16 + hover, 40, 34, flash ? '#fff' : '#881337');
+            pxRect(x - 14, y - 10 + hover, 28, 22, flash ? '#fff' : '#e11d48');
+
+            pxRect(x - 14, y - 30 + hover, 28, 16, flash ? '#fff' : '#9f1239');
+            pxRect(x - 18, y - 36 + hover, 6, 8, '#fbbf24');
+            pxRect(x + 12, y - 36 + hover, 6, 8, '#fbbf24');
+
+            ctx.strokeStyle = '#fef08a';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x - 10, y - 6 + hover);
+            ctx.lineTo(x - 3, y + 2 + hover);
+            ctx.lineTo(x + 2, y - 3 + hover);
+            ctx.lineTo(x + 10, y + 8 + hover);
+            ctx.stroke();
+
+            pxRect(x - 9, y - 24 + hover, 4, 3, '#fef08a');
+            pxRect(x + 5, y - 24 + hover, 4, 3, '#fef08a');
+
+            pxRect(90, 20, 300, 10, '#0f172a');
+            pxRect(91, 21, 298 * Math.max(0, e.hp / e.maxHp), 8, '#f43f5e');
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(90, 20, 300, 10);
+            ctx.fillStyle = '#fef08a';
+            ctx.font = '6px "Press Start 2P"';
+            ctx.fillText('CRIMSON CHART BEAR DRAGON', 155, 17);
+        }
+
+        if (e.type !== 'crimson_dragon' && e.hp < e.maxHp) {
+            pxRect(x - 8, y - 15, 16, 3, '#0f172a');
+            pxRect(x - 8, y - 15, 16 * Math.max(0, e.hp / e.maxHp), 3, '#f43f5e');
+        }
+    }
+
+    // ========================================================================
+    // 7. HUD, PORTRAITS, DIALOGUE & OVERLAY RENDERERS
+    // ========================================================================
+    function drawAnimePortrait(x, y, heroId, isActive) {
+        pxRect(x, y, 36, 36, isActive ? '#3b0764' : '#1e1b4b');
+        ctx.strokeStyle = isActive ? '#fbbf24' : '#6b21a8';
+        ctx.lineWidth = isActive ? 2 : 1;
+        ctx.strokeRect(x, y, 36, 36);
+
+        if (heroId === 'aria') {
+            pxRect(x + 6, y + 8, 24, 24, '#c4b5fd');
+            pxRect(x + 9, y + 12, 18, 16, '#ffe4e6');
+            pxRect(x + 5, y + 16, 4, 4, '#ffe4e6');
+            pxRect(x + 27, y + 16, 4, 4, '#ffe4e6');
+            pxRect(x + 11, y + 17, 4, 5, '#7e22ce');
+            pxRect(x + 21, y + 17, 4, 5, '#7e22ce');
+            pxRect(x + 12, y + 18, 2, 2, '#ffffff');
+            pxRect(x + 22, y + 18, 2, 2, '#ffffff');
+            pxRect(x + 10, y + 23, 3, 2, '#f472b6');
+            pxRect(x + 23, y + 23, 3, 2, '#f472b6');
+            pxRect(x + 16, y + 25, 4, 1, '#be185d');
+            pxRect(x + 4, y + 7, 28, 3, '#581c87');
+            pxRect(x + 9, y + 2, 18, 5, '#6b21a8');
+            pxRect(x + 9, y + 6, 18, 2, '#f472b6');
+        } else {
+            pxRect(x + 6, y + 8, 24, 24, '#1e1b4b');
+            pxRect(x + 9, y + 12, 18, 16, '#ffe4e6');
+            pxRect(x + 11, y + 17, 4, 5, '#2563eb');
+            pxRect(x + 21, y + 17, 4, 5, '#2563eb');
+            pxRect(x + 12, y + 18, 2, 2, '#ffffff');
+            pxRect(x + 22, y + 18, 2, 2, '#ffffff');
+            pxRect(x + 10, y + 23, 3, 2, '#fda4af');
+            pxRect(x + 23, y + 23, 3, 2, '#fda4af');
+            pxRect(x + 15, y + 25, 6, 1, '#9f1239');
+            pxRect(x + 4, y + 7, 28, 3, '#312e81');
+            pxRect(x + 9, y + 2, 18, 5, '#4338ca');
+            pxRect(x + 9, y + 6, 18, 2, '#fbbf24');
+        }
+    }
+
+    function drawHud() {
+        const hudY = PLAY_H;
+        pxRect(0, hudY, W, H - PLAY_H, '#120724');
+        pxRect(0, hudY, W, 2, '#a855f7');
+        pxRect(0, hudY + 2, W, 1, '#fbbf24');
+
+        const activeHero = HEROES[party.activeIdx];
+        const partnerHero = HEROES[1 - party.activeIdx];
+
+        drawAnimePortrait(6, hudY + 8, activeHero.id, true);
+        drawAnimePortrait(46, hudY + 12, partnerHero.id, false);
+        ctx.fillStyle = '#c084fc';
+        ctx.font = '5px "Press Start 2P"';
+        ctx.fillText('[Q]TAG', 48, hudY + 9);
+
+        ctx.fillStyle = '#fef08a';
+        ctx.font = '7px "Press Start 2P"';
+        ctx.fillText(`${activeHero.name}`, 88, hudY + 13);
+
+        ctx.fillStyle = '#4ade80';
+        ctx.font = '6px "Press Start 2P"';
+        ctx.fillText(`HP ${Math.ceil(party.hp)}/${party.maxHp}`, 88, hudY + 23);
+        pxRect(156, hudY + 17, 68, 6, '#090514');
+        pxRect(157, hudY + 18, 66 * Math.max(0, party.hp / party.maxHp), 4, '#22c55e');
+
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText(`MP ${Math.ceil(party.mp)}/${party.maxMp}`, 88, hudY + 33);
+        pxRect(156, hudY + 27, 68, 6, '#090514');
+        pxRect(157, hudY + 28, 66 * Math.max(0, party.mp / party.maxMp), 4, '#0ea5e9');
+
+        const chg = Math.floor(activeHero.charge);
+        ctx.fillStyle = chg >= 100 ? '#fbbf24' : '#e879f9';
+        ctx.fillText(`CHG ${chg}%`, 88, hudY + 44);
+        pxRect(156, hudY + 38, 68, 6, '#090514');
+        pxRect(157, hudY + 39, 66 * (chg / 100), 4, chg >= 100 ? '#fbbf24' : '#c084fc');
+
+        pxRect(232, hudY + 6, 118, 40, '#1e0d3b');
+        ctx.strokeStyle = '#6b21a8';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(232, hudY + 6, 118, 40);
+
+        pxRect(238, hudY + 11, 12, 12, '#9333ea');
+        ctx.fillStyle = '#fef08a';
+        ctx.font = '7px "Press Start 2P"';
+        ctx.fillText('₿', 241, hudY + 20);
+        ctx.fillStyle = '#f3e8ff';
+        ctx.fillText(`$PBTC:${party.pbtc}`, 254, hudY + 20);
+
+        ctx.fillStyle = '#c084fc';
+        ctx.font = '5px "Press Start 2P"';
+        ctx.fillText('SHARDS:', 238, hudY + 37);
+        for (let i = 0; i < 3; i++) {
+            const sx = 282 + i * 20;
+            const sy = hudY + 29;
+            pxRect(sx, sy, 14, 12, party.shards[i] ? '#a855f7' : '#0f172a');
+            ctx.strokeStyle = party.shards[i] ? '#fbbf24' : '#475569';
+            ctx.strokeRect(sx, sy, 14, 12);
+            if (party.shards[i]) {
+                ctx.fillStyle = '#fef08a';
+                ctx.fillText('₿', sx + 4, sy + 9);
+            }
+        }
+
+        const zone = ZONES[currentZoneIdx];
+        ctx.fillStyle = '#e9d5ff';
+        ctx.font = '6px "Press Start 2P"';
+        ctx.fillText(zone.name, 356, hudY + 15);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '5px "Press Start 2P"';
+        ctx.fillText('[SPC]ATK/HLD [X]MAG', 356, hudY + 28);
+        ctx.fillText('[E]ACT [Q]TAG [M]BGM', 356, hudY + 40);
+    }
+
+    function drawDialogueBox(time = 0) {
+        if (!dialogue.active) return;
+        const bx = 24;
+        const by = 142;
+        const bw = W - 48;
+        const bh = 68;
+
+        pxRect(bx, by, bw, bh, 'rgba(18, 7, 36, 0.96)');
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx + 3, by + 3, bw - 6, bh - 6);
+
+        if (dialogue.portrait === 'aria' || dialogue.portrait === 'kura') {
+            drawAnimePortrait(bx + 10, by + 16, dialogue.portrait, true);
+        } else {
+            pxRect(bx + 10, by + 16, 36, 36, '#14532d');
+            ctx.strokeStyle = '#fbbf24';
+            ctx.strokeRect(bx + 10, by + 16, 36, 36);
+            pxRect(bx + 18, by + 22, 20, 24, '#63432e');
+            pxRect(bx + 21, by + 28, 4, 3, '#c084fc');
+            pxRect(bx + 31, by + 28, 4, 3, '#c084fc');
+            pxRect(bx + 20, by + 36, 16, 8, '#65a30d');
+        }
+
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = '7px "Press Start 2P"';
+        ctx.fillText(dialogue.speaker, bx + 54, by + 17);
+
+        const fullText = dialogue.lines[dialogue.lineIdx] || '';
+        const visibleText = fullText.slice(0, Math.floor(dialogue.charIdx));
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '6px "Press Start 2P"';
+
+        const words = visibleText.split(' ');
+        let line = '';
+        let ly = by + 30;
+        const maxW = bw - 68;
+        for (let n = 0; n < words.length; n++) {
+            const testLine = line + words[n] + ' ';
+            if (ctx.measureText(testLine).width > maxW && n > 0) {
+                ctx.fillText(line, bx + 54, ly);
+                line = words[n] + ' ';
+                ly += 11;
+            } else {
+                line = testLine;
+            }
+        }
+        ctx.fillText(line, bx + 54, ly);
+
+        if (Math.floor(time / 300) % 2 === 0) {
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillText('▼ [E/SPACE]', bx + bw - 82, by + bh - 8);
+        }
+    }
+
+    function drawTitleOverlay(time) {
+        pxRect(0, 0, W, H, 'rgba(9, 4, 20, 0.86)');
+
+        const bob = Math.sin(time * 0.004) * 3;
+        pxRect(W / 2 - 22, 24 + bob, 44, 44, '#581c87');
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(W / 2 - 22, 24 + bob, 44, 44);
+        ctx.fillStyle = '#fef08a';
+        ctx.font = '22px "Press Start 2P"';
+        ctx.fillText('₿', W / 2 - 11, 56 + bob);
+
+        ctx.fillStyle = '#e879f9';
+        ctx.font = '14px "Press Start 2P"';
+        ctx.fillText('$PBTC: SECRET OF SOLTOSHI', 62, 92);
+
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '6px "Press Start 2P"';
+        ctx.fillText('16-BIT SNES ACTION-RPG • PURPLE BITCOIN EDITION', 88, 108);
+
+        HEROES[0].x = 195;
+        HEROES[0].y = 148;
+        HEROES[1].x = 285;
+        HEROES[1].y = 148;
+        drawHeroSprite(HEROES[0], true, time);
+        drawHeroSprite(HEROES[1], false, time);
+
+        ctx.fillStyle = '#c084fc';
+        ctx.font = '6px "Press Start 2P"';
+        ctx.fillText('ARIA (IDOL WITCH)', 142, 174);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText('KURA (ROCKER WITCH)', 248, 174);
+
+        if (Math.floor(time / 400) % 2 === 0) {
+            ctx.fillStyle = '#fbbf24';
+            ctx.font = '8px "Press Start 2P"';
+            ctx.fillText('PRESS [SPACE] OR CLICK TO START QUEST', 92, 212);
+        }
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '5px "Press Start 2P"';
+        ctx.fillText('MOVE: WASD/ARROWS • ATTACK/CHARGE: SPACE • MAGIC: X • TAG: Q • ACT: E', 64, 244);
+    }
+
+    function drawEndOverlay(won, time) {
+        pxRect(0, 0, W, H, 'rgba(9, 4, 20, 0.88)');
+        ctx.strokeStyle = won ? '#fbbf24' : '#f43f5e';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(48, 36, W - 96, H - 72);
+
+        ctx.fillStyle = won ? '#fbbf24' : '#f43f5e';
+        ctx.font = '13px "Press Start 2P"';
+        ctx.fillText(won ? '19M CAP RESTORED! VICTORY!' : 'FUD OVERWHELMED THE PARTY!', won ? 76 : 74, 78);
+
+        ctx.fillStyle = '#e9d5ff';
+        ctx.font = '6px "Press Start 2P"';
+        if (won) {
+            ctx.fillText('Aria & Kura defeated the Crimson Chart Dragon!', 86, 106);
+            ctx.fillText('Purple Soltoshi harmony shines across Solana!', 84, 122);
+        } else {
+            ctx.fillText('Diamond hands never give up! Rally the witches!', 82, 112);
+        }
+
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText(`FINAL $PBTC COLLECTED: ${party.pbtc}  •  SHARDS: ${party.shards.filter(Boolean).length}/3`, 96, 152);
+
+        if (Math.floor(time / 400) % 2 === 0) {
+            ctx.fillStyle = '#4ade80';
+            ctx.font = '8px "Press Start 2P"';
+            ctx.fillText('PRESS [SPACE] TO PLAY AGAIN', 132, 196);
+        }
+    }
+
+    // ========================================================================
+    // 8. COLLISION, SMOOTH MOVEMENT & COMBAT LOGIC
+    // ========================================================================
+    const DOOR_HALF_SPAN = 32; // Center 240 +/- 32 (208..272) for up/down exits; Y 86..138 for left/right
+    const BODY_RADIUS = 5.5;
+    const MAX_STEP = 2.0;
+
+    function spawnFloater(x, y, text, color) {
+        floaters.push({ x, y, text, color, life: 1.0 });
+    }
+
+    function spawnParticles(x, y, color, count = 8) {
+        for (let i = 0; i < count; i++) {
+            const ang = (Math.PI * 2 * i) / count + Math.random() * 0.5;
+            const spd = 25 + Math.random() * 45;
+            particles.push({
+                x, y,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                color,
+                life: 0.45 + Math.random() * 0.25
+            });
+        }
+    }
+
+    function circleIntersectsRect(cx, cy, r, rx, ry, rw, rh) {
+        const nearestX = Math.max(rx, Math.min(cx, rx + rw));
+        const nearestY = Math.max(ry, Math.min(cy, ry + rh));
+        const dx = cx - nearestX;
+        const dy = cy - nearestY;
+        return (dx * dx + dy * dy) < (r * r);
+    }
+
+    function isInExitCorridor(nx, ny, zone) {
+        const inVertDoor = Math.abs(nx - 240) < DOOR_HALF_SPAN - 2;
+        const inHorizDoor = ny > 88 && ny < 136;
+        if (zone.exits.up && inVertDoor && ny < 22) return true;
+        if (zone.exits.down && inVertDoor && ny > PLAY_H - 22) return true;
+        if (zone.exits.left && inHorizDoor && nx < 20) return true;
+        if (zone.exits.right && inHorizDoor && nx > W - 20) return true;
+        return false;
+    }
+
+    function isBlocked(nx, ny, zone, allowExitEdge = false) {
+        const margin = allowExitEdge ? 4 : 15;
+        if (nx < margin && !(zone.exits.left && ny > 86 && ny < 138)) return true;
+        if (nx > W - margin && !(zone.exits.right && ny > 86 && ny < 138)) return true;
+        if (ny < (allowExitEdge ? 4 : 18) && !(zone.exits.up && Math.abs(nx - 240) < DOOR_HALF_SPAN)) return true;
+        if (ny > (allowExitEdge ? PLAY_H - 4 : PLAY_H - 16) && !(zone.exits.down && Math.abs(nx - 240) < DOOR_HALF_SPAN)) return true;
+
+        if (isInExitCorridor(nx, ny, zone)) {
+            return false;
+        }
+
+        for (const p of zone.props) {
+            if (!p.solid) continue;
+            if (circleIntersectsRect(nx, ny + 2, BODY_RADIUS, p.x - p.w / 2, p.y - p.h / 2, p.w, p.h)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function findSafeSpot(tx, ty, zone) {
+        const clampedX = Math.max(24, Math.min(W - 24, tx));
+        const clampedY = Math.max(32, Math.min(PLAY_H - 26, ty));
+        if (!isBlocked(clampedX, clampedY, zone, false)) {
+            return { x: clampedX, y: clampedY };
+        }
+        for (let r = 4; r <= 120; r += 4) {
+            const dirs = [
+                [0, r], [0, -r], [r, 0], [-r, 0],
+                [r, r], [-r, r], [r, -r], [-r, -r]
+            ];
+            for (const [ox, oy] of dirs) {
+                const sx = Math.max(24, Math.min(W - 24, clampedX + ox));
+                const sy = Math.max(32, Math.min(PLAY_H - 26, clampedY + oy));
+                if (!isBlocked(sx, sy, zone, false)) {
+                    return { x: sx, y: sy };
+                }
+            }
+        }
+        return { x: 240, y: 120 };
+    }
+
+    function moveSmooth(actor, dx, dy, zone, allowExitEdge = false) {
+        const dist = Math.hypot(dx, dy);
+        if (dist === 0) return;
+        const steps = Math.max(1, Math.ceil(dist / MAX_STEP));
+        const sx = dx / steps;
+        const sy = dy / steps;
+
+        for (let i = 0; i < steps; i++) {
+            const nx = actor.x + sx;
+            if (!isBlocked(nx, actor.y, zone, allowExitEdge)) {
+                actor.x = nx;
+            }
+            const ny = actor.y + sy;
+            if (!isBlocked(actor.x, ny, zone, allowExitEdge)) {
+                actor.y = ny;
+            }
+        }
+    }
+
+    function dirToVec(dir) {
+        if (dir === 'up') return { dx: 0, dy: -1 };
+        if (dir === 'down') return { dx: 0, dy: 1 };
+        if (dir === 'left') return { dx: -1, dy: 0 };
+        return { dx: 1, dy: 0 };
+    }
+
+    function performAttack(hero, charged = false) {
+        const powerScale = charged ? 2.2 : (0.5 + 0.5 * (hero.charge / 100));
+        hero.charge = 0;
+        hero.attackTimer = 0.24;
+
+        if (charged) {
+            audio.sfxSpinAttack();
+            spawnParticles(hero.x, hero.y, hero.id === 'aria' ? '#e879f9' : '#38bdf8', 16);
+        }
+
+        if (hero.id === 'aria') {
+            if (!charged) audio.sfxMicShot();
+            const dirs = charged
+                ? [{ dx: 1, dy: 0 }, { dx: -1, dy: 0 }, { dx: 0, dy: 1 }, { dx: 0, dy: -1 }, { dx: 0.7, dy: 0.7 }, { dx: -0.7, dy: -0.7 }]
+                : [dirToVec(hero.dir)];
+
+            dirs.forEach((v) => {
+                projectiles.push({
+                    fromPlayer: true,
+                    kind: 'candy_wave',
+                    x: hero.x + v.dx * 10,
+                    y: hero.y - 4 + v.dy * 10,
+                    vx: v.dx * 210,
+                    vy: v.dy * 210,
+                    dmg: Math.round(14 * powerScale),
+                    life: 1.1,
+                    color: charged ? '#fbbf24' : '#e879f9'
+                });
+            });
+        } else {
+            if (!charged) audio.sfxSlash();
+            const v = dirToVec(hero.dir);
+            const reach = charged ? 36 : 26;
+            const sx = hero.x + v.dx * 14;
+            const sy = hero.y - 4 + v.dy * 14;
+            slashArcs.push({ x: sx, y: sy, r: reach, life: 0.2, color: charged ? '#fbbf24' : '#38bdf8' });
+
+            const zone = ZONES[currentZoneIdx];
+            zone.enemies.forEach((e) => {
+                const dist = Math.hypot(e.x - (charged ? hero.x : sx), e.y - (charged ? hero.y : sy));
+                if (dist <= reach + (e.type === 'crimson_dragon' ? 24 : 10)) {
+                    damageEnemy(e, Math.round(18 * powerScale), hero.x, hero.y);
+                }
+            });
+        }
+    }
+
+    function castCharacterMagic(hero) {
+        if (party.mp < 15) {
+            spawnFloater(hero.x, hero.y - 16, 'LOW MP!', '#94a3b8');
+            return;
+        }
+        party.mp -= 15;
+        hero.attackTimer = 0.3;
+
+        if (hero.id === 'aria') {
+            audio.sfxHeal();
+            const healAmt = 35;
+            party.hp = Math.min(party.maxHp, party.hp + healAmt);
+            spawnFloater(hero.x, hero.y - 18, `+${healAmt} HP ARIA!`, '#4ade80');
+            spawnParticles(hero.x, hero.y, '#4ade80', 14);
+            projectiles = projectiles.filter((p) => p.fromPlayer);
+        } else {
+            audio.sfxSpinAttack();
+            spawnFloater(hero.x, hero.y - 18, 'SHOCKWAVE RIFF!', '#38bdf8');
+            spawnParticles(hero.x, hero.y, '#a855f7', 18);
+            slashArcs.push({ x: hero.x, y: hero.y, r: 68, life: 0.32, color: '#a855f7' });
+            ZONES[currentZoneIdx].enemies.forEach((e) => {
+                if (Math.hypot(e.x - hero.x, e.y - hero.y) < 110) {
+                    damageEnemy(e, 26, hero.x, hero.y);
+                }
+            });
+        }
+    }
+
+    function damageEnemy(e, dmg, srcX, srcY) {
+        e.hp -= dmg;
+        e.hurt = 0.18;
+        audio.sfxHit();
+        spawnFloater(e.x, e.y - 14, `-${dmg}`, '#fef08a');
+        spawnParticles(e.x, e.y, '#f43f5e', 6);
+
+        if (e.type !== 'crimson_dragon') {
+            const ang = Math.atan2(e.y - srcY, e.x - srcX);
+            e.vx = Math.cos(ang) * 90;
+            e.vy = Math.sin(ang) * 90;
+        }
+
+        if (e.hp <= 0) {
+            spawnParticles(e.x, e.y, '#c084fc', 16);
+            pickups.push({
+                x: e.x,
+                y: e.y,
+                kind: Math.random() < 0.35 ? 'heart' : 'pbtc',
+                val: e.type === 'crimson_dragon' ? 190 : 10,
+                bob: 0
+            });
+            if (e.type === 'crimson_dragon') {
+                party.bossDefeated = true;
+                audio.bgmMode = false;
+                audio.sfxChest();
+                openDialogue(
+                    'ARIA & KURA',
+                    'aria',
+                    [
+                        'WE DID IT! The Crimson Chart Bear Dragon shattered into pure purple light!',
+                        'The 19M Cap Citadel is safe, and $PBTC harmonic energy flows across Solana once more!'
+                    ],
+                    () => {
+                        party.victoryAchieved = true;
+                    }
+                );
+            }
+        }
+    }
+
+    function damagePlayer(dmg) {
+        const hero = HEROES[party.activeIdx];
+        if (hero.invuln > 0 || dialogue.active) return;
+        party.hp = Math.max(0, party.hp - dmg);
+        hero.invuln = 0.85;
+        audio.sfxHit();
+        spawnFloater(hero.x, hero.y - 16, `-${dmg}`, '#f43f5e');
+        spawnParticles(hero.x, hero.y, '#f43f5e', 8);
+    }
+
+    function handleInteraction() {
+        const hero = HEROES[party.activeIdx];
+        const zone = ZONES[currentZoneIdx];
+
+        for (const c of zone.chests) {
+            if (!c.opened && Math.hypot(hero.x - c.x, hero.y - c.y) < 26) {
+                c.opened = true;
+                audio.sfxChest();
+                spawnParticles(c.x, c.y, '#fbbf24', 16);
+                if (c.reward === 'shard0') party.shards[0] = true;
+                if (c.reward === 'shard1') party.shards[1] = true;
+                if (c.reward === 'shard2') {
+                    party.shards[2] = true;
+                    party.maxHp += 20;
+                    party.hp = party.maxHp;
+                }
+                party.pbtc += 25;
+                openDialogue('TREASURE CHEST', hero.id, [
+                    `Obtained ${c.label} (+25 $PBTC)!`,
+                    party.shards.every(Boolean)
+                        ? 'All 3 $PBTC Harmonic Shards are united! Head East to the Citadel of the 19M Cap!'
+                        : 'Keep exploring the realms to gather all 3 $PBTC Harmonic Shards!'
+                ]);
+                return;
+            }
+        }
+
+        for (const p of zone.props) {
+            if (!p.interact) continue;
+            if (Math.hypot(hero.x - p.x, hero.y - p.y) < 42) {
+                if (p.interact === 'tree') {
+                    party.hp = party.maxHp;
+                    party.mp = party.maxMp;
+                    audio.sfxHeal();
+                    openDialogue('GREAT MANA TREE', 'tree', [
+                        'Welcome, Aria and Kura! The Crimson Chart Dragon has corrupted the 19M Cap Citadel.',
+                        'Gather the 3 $PBTC Harmonic Shards across these realms and purify the Citadel!',
+                        'Your HP and MP have been fully restored by the Whispering Mana Woods!'
+                    ]);
+                    return;
+                } else if (p.interact === 'sign0') {
+                    openDialogue('SOLTOSHI SIGNPOST', 'kura', [
+                        'EAST: Candy Magic Meadows -> SOUTH: Waterfall Ruins -> EAST: 19M Cap Citadel.',
+                        'Tip: Hold [SPACE] until CHG reaches 100% for a Secret of Mana Charged Spin/Wave!'
+                    ]);
+                    return;
+                } else if (p.interact === 'switch') {
+                    if (!ZONES[2].switchSolved) {
+                        ZONES[2].switchSolved = true;
+                        audio.sfxChest();
+                        party.pbtc += 19;
+                        spawnParticles(220, 112, '#14f195', 18);
+                        openDialogue('SOLTOSHI RUNE SWITCH', 'aria', [
+                            'Click! The ancient Purple Bitcoin waterfall rune resonates at 19.31M frequency!',
+                            'Bonus +19 $PBTC unlocked! Grab the 3rd Harmonic Shard to the right!'
+                        ]);
+                    } else {
+                        openDialogue('SOLTOSHI RUNE SWITCH', 'kura', [
+                            'The waterfall rune is already glowing with pure Solana harmonic energy!'
+                        ]);
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    function changeZone(exitKey, exit) {
+        const nextZone = ZONES[exit.zone];
+        currentZoneIdx = exit.zone;
+        party.portalCooldown = 0.65;
+        party.latchedExitKey = `${currentZoneIdx}:${exitKey}`;
+
+        const spot0 = findSafeSpot(exit.x, exit.y, nextZone);
+        const spot1 = findSafeSpot(exit.x - 14, exit.y + 8, nextZone);
+        HEROES[0].x = spot0.x;
+        HEROES[0].y = spot0.y;
+        HEROES[1].x = spot1.x;
+        HEROES[1].y = spot1.y;
+
+        party.trail = [];
+        projectiles = [];
+
+        if (currentZoneIdx === 3 && !party.bossDefeated) {
+            audio.bossMode = true;
+            openDialogue('CRIMSON CHART DRAGON', 'kura', [
+                'ROOOAR!! FUD AND RED CANDLES SHALL CRUSH THIS CITADEL!',
+                'KURA: Not on our watch! Aria, let’s harmonize our $PBTC magic and melt this bear!'
+            ]);
+        }
+    }
+
+    function resetGame() {
+        party.activeIdx = 0;
+        party.hp = 100;
+        party.maxHp = 100;
+        party.mp = 60;
+        party.maxMp = 60;
+        party.pbtc = 19;
+        party.shards = [false, false, false];
+        party.trail = [];
+        party.bossDefeated = false;
+        party.victoryAchieved = false;
+        party.portalCooldown = 0.5;
+        party.latchedExitKey = null;
+
+        HEROES[0].x = 190; HEROES[0].y = 145; HEROES[0].dir = 'down'; HEROES[0].walkFrame = 0; HEROES[0].attackTimer = 0; HEROES[0].charge = 100; HEROES[0].invuln = 0;
+        HEROES[1].x = 165; HEROES[1].y = 155; HEROES[1].dir = 'down'; HEROES[1].walkFrame = 0; HEROES[1].attackTimer = 0; HEROES[1].charge = 100; HEROES[1].invuln = 0;
+
+        currentZoneIdx = 0;
+        ZONES[0].chests[0].opened = false;
+        ZONES[1].chests[0].opened = false;
+        ZONES[2].chests[0].opened = false;
+        ZONES[2].switchSolved = false;
+
+        ZONES[0].enemies = [
+            { type: 'red_slime', x: 330, y: 140, hp: 24, maxHp: 24, vx: 0, vy: 0, timer: 0, hurt: 0 },
+            { type: 'red_slime', x: 130, y: 120, hp: 24, maxHp: 24, vx: 0, vy: 0, timer: 1.2, hurt: 0 }
+        ];
+        ZONES[1].enemies = [
+            { type: 'bear_imp', x: 220, y: 105, hp: 36, maxHp: 36, vx: 0, vy: 0, timer: 0.4, hurt: 0 },
+            { type: 'bear_imp', x: 310, y: 165, hp: 36, maxHp: 36, vx: 0, vy: 0, timer: 1.5, hurt: 0 },
+            { type: 'red_slime', x: 155, y: 95, hp: 24, maxHp: 24, vx: 0, vy: 0, timer: 0.8, hurt: 0 }
+        ];
+        ZONES[2].enemies = [
+            { type: 'bear_imp', x: 290, y: 95, hp: 38, maxHp: 38, vx: 0, vy: 0, timer: 0.2, hurt: 0 },
+            { type: 'bear_imp', x: 185, y: 165, hp: 38, maxHp: 38, vx: 0, vy: 0, timer: 1.1, hurt: 0 }
+        ];
+        ZONES[3].enemies = [
+            {
+                type: 'crimson_dragon',
+                name: 'CRIMSON CHART BEAR DRAGON',
+                x: 345, y: 112, hp: 180, maxHp: 180, vx: 0, vy: 0, timer: 0, attackTimer: 1.5, hurt: 0
+            }
+        ];
+
+        projectiles = [];
+        pickups = [];
+        floaters = [];
+        particles = [];
+        slashArcs = [];
+        audio.bossMode = false;
+
+        openDialogue('GREAT MANA TREE', 'tree', [
+            'Aria! Kura! The Crimson Chart Dragon threatens the 19M Cap Citadel to the East!',
+            'Use [SPACE] to attack, [X] for Magic, [Q] to tag-switch heroines, and [E] to open chests!'
+        ]);
+    }
+
+    // ========================================================================
+    // 9. MAIN UPDATE & RENDER LOOPS
+    // ========================================================================
+    let lastTime = performance.now();
+
+    function update(dt) {
+        if (justPressed['KeyM']) {
+            audio.bgmEnabled = !audio.bgmEnabled;
+            spawnFloater(HEROES[party.activeIdx].x, HEROES[party.activeIdx].y - 18, audio.bgmEnabled ? 'BGM ON' : 'BGM MUTE', '#c084fc');
+        }
+
+        if (!party.started) {
+            if (justPressed['Space'] || justPressed['Enter']) {
+                party.started = true;
+                resetGame();
+            }
+            return;
+        }
+
+        if (party.victoryAchieved || party.hp <= 0) {
+            if (justPressed['Space'] || justPressed['Enter']) {
+                resetGame();
+            }
+            return;
+        }
+
+        if (dialogue.active) {
+            const currentLine = dialogue.lines[dialogue.lineIdx] || '';
+            if (dialogue.charIdx < currentLine.length) {
+                dialogue.charIdx += dt * 48;
+                if (Math.floor(dialogue.charIdx) % 3 === 0) audio.sfxTalk();
+            }
+            if (justPressed['Space'] || justPressed['KeyE'] || justPressed['Enter']) {
+                if (dialogue.charIdx < currentLine.length) {
+                    dialogue.charIdx = currentLine.length;
+                } else {
+                    dialogue.lineIdx++;
+                    dialogue.charIdx = 0;
+                    if (dialogue.lineIdx >= dialogue.lines.length) {
+                        dialogue.active = false;
+                        if (dialogue.onComplete) dialogue.onComplete();
+                    }
+                }
+            }
+            return;
+        }
+
+        const activeHero = HEROES[party.activeIdx];
+        const partnerHero = HEROES[1 - party.activeIdx];
+        const zone = ZONES[currentZoneIdx];
+
+        if (party.portalCooldown > 0) {
+            party.portalCooldown = Math.max(0, party.portalCooldown - dt);
+        }
+
+        if (justPressed['Tab'] || justPressed['KeyQ']) {
+            party.activeIdx = 1 - party.activeIdx;
+            audio.sfxSwitch();
+            const nowActive = HEROES[party.activeIdx];
+            spawnFloater(nowActive.x, nowActive.y - 16, `${nowActive.name}!`, nowActive.colorPrimary);
+            spawnParticles(nowActive.x, nowActive.y, nowActive.colorPrimary, 10);
+        }
+
+        party.mp = Math.min(party.maxMp, party.mp + dt * 2.2);
+        HEROES.forEach((h) => {
+            const prevCharge = h.charge;
+            h.charge = Math.min(100, h.charge + dt * 65);
+            if (prevCharge < 100 && h.charge >= 100 && h === activeHero) {
+                audio.sfxChargeReady();
+            }
+            if (h.attackTimer > 0) h.attackTimer -= dt;
+            if (h.invuln > 0) h.invuln -= dt;
+        });
+
+        let mx = 0;
+        let my = 0;
+        if (keys['ArrowLeft'] || keys['KeyA']) mx -= 1;
+        if (keys['ArrowRight'] || keys['KeyD']) mx += 1;
+        if (keys['ArrowUp'] || keys['KeyW']) my -= 1;
+        if (keys['ArrowDown'] || keys['KeyS']) my += 1;
+
+        if (mx !== 0 || my !== 0) {
+            const len = Math.hypot(mx, my);
+            mx /= len;
+            my /= len;
+            if (Math.abs(mx) > Math.abs(my)) activeHero.dir = mx < 0 ? 'left' : 'right';
+            else activeHero.dir = my < 0 ? 'up' : 'down';
+
+            const speed = 88;
+            moveSmooth(activeHero, mx * speed * dt, my * speed * dt, zone, true);
+            activeHero.walkFrame += dt * 11;
+
+            party.trail.push({ x: activeHero.x, y: activeHero.y, dir: activeHero.dir });
+            if (party.trail.length > 26) party.trail.shift();
+        }
+
+        const targetFollow = party.trail.length > 14
+            ? party.trail[0]
+            : { x: activeHero.x - 18, y: activeHero.y + 8, dir: activeHero.dir };
+        const fdx = targetFollow.x - partnerHero.x;
+        const fdy = targetFollow.y - partnerHero.y;
+        const fdist = Math.hypot(fdx, fdy);
+        if (fdist > 6) {
+            const stepAmt = Math.min(fdist, 82 * dt);
+            moveSmooth(partnerHero, (fdx / fdist) * stepAmt, (fdy / fdist) * stepAmt, zone, false);
+            partnerHero.walkFrame += dt * 10;
+            partnerHero.dir = targetFollow.dir;
+        }
+        if (isBlocked(partnerHero.x, partnerHero.y, zone, false)) {
+            const safeP = findSafeSpot(partnerHero.x, partnerHero.y, zone);
+            partnerHero.x = safeP.x;
+            partnerHero.y = safeP.y;
+        }
+
+        party.aiAttackCooldown -= dt;
+        if (party.aiAttackCooldown <= 0 && zone.enemies.length > 0 && partnerHero.charge >= 100) {
+            const nearest = zone.enemies[0];
+            if (Math.hypot(nearest.x - partnerHero.x, nearest.y - partnerHero.y) < 75) {
+                partnerHero.dir = nearest.x < partnerHero.x ? 'left' : 'right';
+                performAttack(partnerHero, false);
+                party.aiAttackCooldown = 2.4;
+            }
+        }
+
+        // Doorway & Zone Transition Check with latch release & cooldown
+        let touchingExit = null;
+        if (zone.exits.right && activeHero.x > W - 15 && activeHero.y > 84 && activeHero.y < 140) {
+            touchingExit = 'right';
+        } else if (zone.exits.left && activeHero.x < 15 && activeHero.y > 84 && activeHero.y < 140) {
+            touchingExit = 'left';
+        } else if (zone.exits.down && activeHero.y > PLAY_H - 15 && Math.abs(activeHero.x - 240) < DOOR_HALF_SPAN) {
+            touchingExit = 'down';
+        } else if (zone.exits.up && activeHero.y < 17 && Math.abs(activeHero.x - 240) < DOOR_HALF_SPAN) {
+            touchingExit = 'up';
+        }
+
+        if (!touchingExit && party.latchedExitKey && party.latchedExitKey.startsWith(`${currentZoneIdx}:`)) {
+            party.latchedExitKey = null;
+        }
+
+        if (touchingExit && party.portalCooldown <= 0) {
+            const candidateKey = `${currentZoneIdx}:${touchingExit}`;
+            if (candidateKey !== party.latchedExitKey) {
+                changeZone(touchingExit, zone.exits[touchingExit]);
+                return;
+            }
+        }
+
+        if (justPressed['Space'] || justPressed['KeyZ']) {
+            performAttack(activeHero, activeHero.charge >= 100);
+        }
+        if (justPressed['KeyX'] || justPressed['ShiftLeft'] || justPressed['ShiftRight']) {
+            castCharacterMagic(activeHero);
+        }
+        if (justPressed['KeyE'] || justPressed['Enter']) {
+            handleInteraction();
+        }
+
+        for (let i = projectiles.length - 1; i >= 0; i--) {
+            const p = projectiles[i];
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.life -= dt;
+
+            if (p.life <= 0 || p.x < 8 || p.x > W - 8 || p.y < 8 || p.y > PLAY_H - 8) {
+                projectiles.splice(i, 1);
+                continue;
+            }
+
+            if (p.fromPlayer) {
+                for (const e of zone.enemies) {
+                    const hitR = e.type === 'crimson_dragon' ? 24 : 11;
+                    if (Math.hypot(p.x - e.x, p.y - e.y) < hitR) {
+                        damageEnemy(e, p.dmg, p.x - p.vx * 0.1, p.y - p.vy * 0.1);
+                        projectiles.splice(i, 1);
+                        break;
+                    }
+                }
+            } else if (Math.hypot(p.x - activeHero.x, p.y - activeHero.y) < 10) {
+                damagePlayer(p.dmg);
+                projectiles.splice(i, 1);
+            }
+        }
+
+        for (let i = zone.enemies.length - 1; i >= 0; i--) {
+            const e = zone.enemies[i];
+            if (e.hp <= 0) {
+                zone.enemies.splice(i, 1);
+                continue;
+            }
+            if (e.hurt > 0) e.hurt -= dt;
+            e.timer += dt;
+
+            const kdx = e.vx * dt;
+            const kdy = e.vy * dt;
+            if (Math.hypot(kdx, kdy) > 0.01) {
+                moveSmooth(e, kdx, kdy, zone, false);
+            }
+            e.vx *= 0.85;
+            e.vy *= 0.85;
+
+            const dx = activeHero.x - e.x;
+            const dy = activeHero.y - e.y;
+            const dist = Math.hypot(dx, dy);
+
+            if (e.type === 'crimson_dragon') {
+                e.y = 108 + Math.sin(e.timer * 1.6) * 48;
+                e.attackTimer -= dt;
+                if (e.attackTimer <= 0) {
+                    e.attackTimer = 1.65;
+                    audio.sfxSlash();
+                    [-0.35, 0, 0.35].forEach((spread) => {
+                        const ang = Math.atan2(dy, dx) + spread;
+                        projectiles.push({
+                            fromPlayer: false,
+                            kind: 'red_chart_laser',
+                            x: e.x - 16,
+                            y: e.y,
+                            vx: Math.cos(ang) * 135,
+                            vy: Math.sin(ang) * 135,
+                            dmg: 14,
+                            life: 2.5,
+                            color: '#f43f5e'
+                        });
+                    });
+                }
+                if (dist < 26) damagePlayer(15);
+            } else {
+                const spd = e.type === 'bear_imp' ? 42 : 30;
+                if (dist < 130 && dist > 4) {
+                    moveSmooth(e, (dx / dist) * spd * dt, (dy / dist) * spd * dt, zone, false);
+                }
+                if (dist < 13) {
+                    damagePlayer(e.type === 'bear_imp' ? 12 : 8);
+                }
+            }
+        }
+
+        for (let i = pickups.length - 1; i >= 0; i--) {
+            const pk = pickups[i];
+            pk.bob += dt * 6;
+            if (Math.hypot(activeHero.x - pk.x, activeHero.y - pk.y) < 16) {
+                audio.sfxPickup();
+                if (pk.kind === 'pbtc') {
+                    party.pbtc += pk.val;
+                    spawnFloater(pk.x, pk.y - 10, `+${pk.val} $PBTC`, '#c084fc');
+                } else {
+                    party.hp = Math.min(party.maxHp, party.hp + 25);
+                    spawnFloater(pk.x, pk.y - 10, '+25 HP', '#4ade80');
+                }
+                pickups.splice(i, 1);
+            }
+        }
+
+        for (let i = slashArcs.length - 1; i >= 0; i--) {
+            slashArcs[i].life -= dt;
+            if (slashArcs[i].life <= 0) slashArcs.splice(i, 1);
+        }
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const pt = particles[i];
+            pt.x += pt.vx * dt;
+            pt.y += pt.vy * dt;
+            pt.life -= dt;
+            if (pt.life <= 0) particles.splice(i, 1);
+        }
+        for (let i = floaters.length - 1; i >= 0; i--) {
+            floaters[i].y -= 22 * dt;
+            floaters[i].life -= dt;
+            if (floaters[i].life <= 0) floaters.splice(i, 1);
+        }
+    }
+
+    function render(time) {
+        const zone = ZONES[currentZoneIdx];
+        drawGroundTiles(zone, time);
+
+        zone.props.filter((p) => !p.solid).forEach((p) => drawProp(p, time));
+        zone.chests.forEach((c) => drawChest(c));
+
+        const renderables = [];
+        zone.props.filter((p) => p.solid).forEach((p) => renderables.push({ y: p.y, draw: () => drawProp(p, time) }));
+        HEROES.forEach((h, idx) => renderables.push({ y: h.y, draw: () => drawHeroSprite(h, idx === party.activeIdx, time) }));
+        zone.enemies.forEach((e) => renderables.push({ y: e.y, draw: () => drawEnemy(e, time) }));
+
+        renderables.sort((a, b) => a.y - b.y);
+        renderables.forEach((r) => r.draw());
+
+        pickups.forEach((pk) => {
+            const by = pk.y + Math.sin(pk.bob) * 2;
+            if (pk.kind === 'pbtc') {
+                pxRect(pk.x - 5, by - 5, 10, 10, '#9333ea');
+                ctx.fillStyle = '#fef08a';
+                ctx.font = '6px "Press Start 2P"';
+                ctx.fillText('₿', pk.x - 3, by + 3);
+            } else {
+                pxRect(pk.x - 4, by - 3, 8, 6, '#f43f5e');
+                pxRect(pk.x - 2, by - 4, 4, 8, '#fda4af');
+            }
+        });
+
+        projectiles.forEach((p) => {
+            if (p.kind === 'candy_wave') {
+                pxRect(p.x - 4, p.y - 4, 8, 8, p.color);
+                pxRect(p.x - 2, p.y - 2, 4, 4, '#ffffff');
+            } else {
+                pxRect(p.x - 5, p.y - 3, 10, 6, '#f43f5e');
+                pxRect(p.x - 3, p.y - 1, 6, 2, '#fef08a');
+            }
+        });
+
+        slashArcs.forEach((s) => {
+            ctx.strokeStyle = s.color;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+            ctx.stroke();
+        });
+
+        particles.forEach((pt) => {
+            pxRect(pt.x - 1, pt.y - 1, 3, 3, pt.color);
+        });
+
+        floaters.forEach((f) => {
+            ctx.fillStyle = '#090514';
+            ctx.font = '6px "Press Start 2P"';
+            ctx.fillText(f.text, f.x - 13, f.y + 1);
+            ctx.fillStyle = f.color;
+            ctx.fillText(f.text, f.x - 14, f.y);
+        });
+
+        drawHud();
+        drawDialogueBox(time);
+
+        if (!party.started) {
+            drawTitleOverlay(time);
+        } else if (party.victoryAchieved) {
+            drawEndOverlay(true, time);
+        } else if (party.hp <= 0) {
+            drawEndOverlay(false, time);
+        }
+    }
+
+    canvas.addEventListener('pointerdown', () => {
+        audio.init();
+        if (!party.started) {
+            party.started = true;
+            resetGame();
+        } else if (dialogue.active) {
+            const currentLine = dialogue.lines[dialogue.lineIdx] || '';
+            if (dialogue.charIdx < currentLine.length) {
+                dialogue.charIdx = currentLine.length;
+            } else {
+                dialogue.lineIdx++;
+                dialogue.charIdx = 0;
+                if (dialogue.lineIdx >= dialogue.lines.length) {
+                    dialogue.active = false;
+                    if (dialogue.onComplete) dialogue.onComplete();
+                }
+            }
+        } else if (party.victoryAchieved || party.hp <= 0) {
+            resetGame();
+        }
+    });
+
+    function gameLoop(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+
+        update(dt);
+        render(now);
+
+        for (const k in justPressed) {
+            delete justPressed[k];
+        }
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    requestAnimationFrame(gameLoop);
+})();
+</script>
+</body>
+</html>
